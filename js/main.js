@@ -3,18 +3,26 @@
 
   const { CONFIG, InputManager, Game } = global.RopeGame;
 
+  function formatTimer(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
   function init() {
     const stage = document.getElementById("stage");
     const canvasFrame = document.getElementById("canvas-frame");
     const canvas = document.getElementById("game-canvas");
 
+    const levelEl = document.getElementById("level-value");
+    const scoreEl = document.getElementById("score-value");
+    const timerEl = document.getElementById("timer-value");
     const statusEl = document.getElementById("status-value");
-    const fpsEl = document.getElementById("fps-value");
-    const timeEl = document.getElementById("time-value");
     const pointerEl = document.getElementById("pointer-readout");
 
+    const btnRestart = document.getElementById("btn-restart");
     const btnPause = document.getElementById("btn-pause");
-    const btnReset = document.getElementById("btn-reset");
     const btnDebug = document.getElementById("btn-debug");
 
     const input = new InputManager(canvas, CONFIG.world.width, CONFIG.world.height);
@@ -46,15 +54,16 @@
     }
 
     function syncHud() {
+      levelEl.textContent = String(game.level);
+      scoreEl.textContent = String(game.score);
+      timerEl.textContent = formatTimer(game.timer);
+
       statusEl.textContent = game.paused ? "Paused" : "Running";
       statusEl.classList.toggle("is-paused", game.paused);
       statusEl.classList.toggle("is-running", !game.paused);
 
       btnPause.textContent = game.paused ? "Resume" : "Pause";
       btnDebug.classList.toggle("is-active", game.showDebug);
-
-      fpsEl.textContent = String(game.fps);
-      timeEl.textContent = `${game.elapsedTime.toFixed(1)}s`;
 
       if (input.pointer.inside) {
         const px = Math.round(input.pointer.x);
@@ -65,13 +74,13 @@
       }
     }
 
-    btnPause.addEventListener("click", () => {
-      game.togglePause();
+    btnRestart.addEventListener("click", () => {
+      game.restart();
       syncHud();
     });
 
-    btnReset.addEventListener("click", () => {
-      game.reset();
+    btnPause.addEventListener("click", () => {
+      game.togglePause();
       syncHud();
     });
 
@@ -90,7 +99,7 @@
         game.togglePause();
         syncHud();
       } else if (e.code === "KeyR") {
-        game.reset();
+        game.restart();
         syncHud();
       } else if (e.code === "KeyD") {
         game.toggleDebug();

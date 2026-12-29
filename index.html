@@ -12,32 +12,32 @@
       <div class="title-group">
         <span class="game-code">G0404</span>
         <h1>Rope Physics</h1>
-        <span class="phase-badge">Phase 01</span>
+        <span class="phase-badge">Phase 02</span>
       </div>
 
       <div class="hud-stats" aria-live="polite">
         <div class="stat-pill">
-          <span class="stat-label">Status</span>
-          <span class="stat-value" id="status-value">Running</span>
+          <span class="stat-label">Level</span>
+          <span class="stat-value" id="level-value">1</span>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">FPS</span>
-          <span class="stat-value" id="fps-value">60</span>
+          <span class="stat-label">Score</span>
+          <span class="stat-value" id="score-value">0</span>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">Time</span>
-          <span class="stat-value" id="time-value">0.0s</span>
+          <span class="stat-label">Timer</span>
+          <span class="stat-value" id="timer-value">00:00</span>
         </div>
       </div>
 
       <div class="controls">
-        <button type="button" id="btn-pause" class="btn btn-primary" title="Pause or resume simulation (Space / P)">
+        <button type="button" id="btn-restart" class="btn btn-primary" title="Restart level (R)">
+          Restart
+        </button>
+        <button type="button" id="btn-pause" class="btn" title="Pause or resume (Space / P)">
           Pause
         </button>
-        <button type="button" id="btn-reset" class="btn" title="Reset scene (R)">
-          Reset
-        </button>
-        <button type="button" id="btn-debug" class="btn btn-ghost" title="Toggle grid & debug readout (D)">
+        <button type="button" id="btn-debug" class="btn btn-ghost" title="Toggle debug overlay (D)">
           Debug
         </button>
       </div>
@@ -53,11 +53,14 @@
 
     <footer class="statusbar">
       <div class="hint-group">
+        <span><kbd>R</kbd> Restart</span>
         <span><kbd>Space</kbd> / <kbd>P</kbd> Pause</span>
-        <span><kbd>R</kbd> Reset</span>
-        <span><kbd>D</kbd> Debug Overlay</span>
+        <span><kbd>D</kbd> Debug</span>
       </div>
-      <div class="pointer-readout" id="pointer-readout">Pointer: —</div>
+      <div class="statusbar-right">
+        <span class="status-chip is-running" id="status-value">Running</span>
+        <span class="pointer-readout" id="pointer-readout">Pointer: —</span>
+      </div>
     </footer>
   </div>
 

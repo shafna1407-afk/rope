@@ -13,28 +13,55 @@
       this.worldWidth = config.world.width;
       this.worldHeight = config.world.height;
 
+      // HUD / session state
+      this.level = 1;
+      this.score = 0;
+      this.timer = 0;
+
+      // Loop & view state
       this.paused = false;
-      this.showDebug = true;
-      this.elapsedTime = 0;
+      this.showDebug = false;
       this.tickCount = 0;
       this.frameCount = 0;
       this.accumulator = 0;
       this.fps = 60;
       this._fpsTimer = 0;
       this._fpsFrames = 0;
-
-      // Placeholder scene state (rope physics simulation will be added in later phases)
-      this.anchor = { x: this.worldWidth * 0.5, y: 150 };
-      this.marker = { x: this.worldWidth * 0.5, y: 360 };
       this.dpr = 1;
+
+      // Main scene geometry (placeholder motion until rope physics phase)
+      this.anchor = { x: this.worldWidth * 0.5, y: config.world.ceilingY + 22 };
+      this.ropeLength = 250;
+      this.payloadRadius = 24;
+      this.payload = {
+        x: this.anchor.x,
+        y: this.anchor.y + this.ropeLength,
+        angle: 0,
+      };
+      this.goal = {
+        x: this.worldWidth * 0.5,
+        y: config.world.floorY,
+        width: 170,
+      };
     }
 
-    reset() {
-      this.elapsedTime = 0;
+    restart() {
+      this.score = 0;
+      this.timer = 0;
       this.tickCount = 0;
       this.accumulator = 0;
-      this.marker.x = this.worldWidth * 0.5;
-      this.marker.y = 360;
+      this.paused = false;
+      this.payload.angle = 0;
+      this.payload.x = this.anchor.x;
+      this.payload.y = this.anchor.y + this.ropeLength;
+    }
+
+    setLevel(level) {
+      this.level = Math.max(1, Math.floor(level));
+    }
+
+    addScore(points) {
+      this.score = Math.max(0, this.score + Math.round(points));
     }
 
     togglePause() {
@@ -90,21 +117,20 @@
     }
 
     update(dt) {
-      this.elapsedTime += dt;
+      this.timer += dt;
       this.tickCount += 1;
 
-      // Subtle motion on the placeholder node to confirm the fixed-timestep loop is running
-      const swingAngle = Math.sin(this.elapsedTime * 1.4) * 0.28;
-      const guideLength = 210;
-      this.marker.x = this.anchor.x + Math.sin(swingAngle) * guideLength;
-      this.marker.y = this.anchor.y + Math.cos(swingAngle) * guideLength;
+      // Gentle ambient pendulum motion for the main scene preview
+      const angle = Math.sin(this.timer * 1.15) * 0.22;
+      this.payload.angle = angle;
+      this.payload.x = this.anchor.x + Math.sin(angle) * this.ropeLength;
+      this.payload.y = this.anchor.y + Math.cos(angle) * this.ropeLength;
     }
 
     render() {
       const ctx = this.ctx;
       const w = this.worldWidth;
       const h = this.worldHeight;
-      const colors = this.config.colors;
 
       ctx.save();
       ctx.setTransform(
@@ -116,45 +142,23 @@
         0
       );
 
-      // Background
-      const bgGrad = ctx.createRadialGradient(
-        w * 0.5,
-        h * 0.42,
-        40,
-        w * 0.5,
-        h * 0.5,
-        w * 0.65
-      );
-      bgGrad.addColorStop(0, colors.backgroundCenter);
-      bgGrad.addColorStop(1, colors.background);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
-
-      // Grid (always subtle; stronger contrast when debug is enabled)
+      this._renderBackground(ctx, w, h);
       this._renderGrid(ctx, w, h);
+      this._renderArenaFrame(ctx, w, h);
+      this._renderCeilingBeam(ctx, w);
+      this._renderFloorAndGoal(ctx, w);
+      this._renderRopePreview(ctx);
+      this._renderAnchorMount(ctx);
+      this._renderPayload(ctx);
 
-      // Playable area boundary frame
-      const pad = this.config.world.padding;
-      ctx.strokeStyle = colors.border;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([8, 6]);
-      ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
-      ctx.setLineDash([]);
-
-      // Stage placeholder: top anchor & gently swinging guide point
-      this._renderStagePlaceholder(ctx);
-
-      // Pointer reticle inside canvas
       if (this.input.pointer.inside) {
         this._renderPointerReticle(ctx, this.input.pointer);
       }
 
-      // Debug overlay
       if (this.showDebug) {
         this._renderDebugOverlay(ctx);
       }
 
-      // Pause overlay
       if (this.paused) {
         this._renderPausedOverlay(ctx, w, h);
       }
@@ -162,9 +166,45 @@
       ctx.restore();
     }
 
-    _renderGrid(ctx, w, h) {
-      const { gridMinor, gridMajor } = this.config.world;
+    _renderBackground(ctx, w, h) {
       const colors = this.config.colors;
+
+      const bgGrad = ctx.createRadialGradient(
+        w * 0.5,
+        h * 0.36,
+        50,
+        w * 0.5,
+        h * 0.5,
+        w * 0.68
+      );
+      bgGrad.addColorStop(0, colors.backgroundCenter);
+      bgGrad.addColorStop(1, colors.background);
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle vignette along edges for depth
+      const vig = ctx.createRadialGradient(
+        w * 0.5,
+        h * 0.5,
+        w * 0.3,
+        w * 0.5,
+        h * 0.5,
+        w * 0.62
+      );
+      vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vig.addColorStop(1, colors.vignette);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    _renderGrid(ctx, w, h) {
+      const { gridMinor, gridMajor, ceilingY, floorY, padding } = this.config.world;
+      const colors = this.config.colors;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(padding, ceilingY, w - padding * 2, floorY - ceilingY);
+      ctx.clip();
 
       ctx.beginPath();
       for (let x = 0; x <= w; x += gridMinor) {
@@ -191,69 +231,256 @@
       ctx.strokeStyle = colors.gridMajor;
       ctx.lineWidth = 1;
       ctx.stroke();
+      ctx.restore();
     }
 
-    _renderStagePlaceholder(ctx) {
-      const { anchor, marker } = this;
+    _renderArenaFrame(ctx, w, h) {
+      const { padding, ceilingY, floorY } = this.config.world;
       const colors = this.config.colors;
 
-      // Dashed guide line between anchor and placeholder node
+      // Vertical arena guide rails
+      ctx.strokeStyle = colors.border;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(padding, ceilingY);
+      ctx.lineTo(padding, floorY);
+      ctx.moveTo(w - padding, ceilingY);
+      ctx.lineTo(w - padding, floorY);
+      ctx.stroke();
+
+      // Subtle center vertical datum line behind the rope
+      ctx.save();
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 10]);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, ceilingY);
+      ctx.lineTo(w * 0.5, floorY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Subtle stage label tucked cleanly in lower-right playfield corner
+      ctx.save();
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = "rgba(139, 155, 176, 0.45)";
+      ctx.font = '500 12px "JetBrains Mono", "Cascadia Code", Consolas, monospace';
+      ctx.fillText(`STAGE ${String(this.level).padStart(2, "0")}`, w - padding - 14, floorY - 14);
+      ctx.restore();
+    }
+
+    _renderCeilingBeam(ctx, w) {
+      const { padding, ceilingY } = this.config.world;
+      const colors = this.config.colors;
+      const beamX = padding - 10;
+      const beamW = w - (padding - 10) * 2;
+      const beamH = 30;
+      const beamY = ceilingY - beamH;
+
+      // Beam body
+      const grad = ctx.createLinearGradient(0, beamY, 0, ceilingY);
+      grad.addColorStop(0, colors.beamHighlight);
+      grad.addColorStop(0.5, colors.beamFill);
+      grad.addColorStop(1, colors.beamShadow);
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(beamX, beamY, beamW, beamH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Mounting bolts spaced along the rail
+      const boltSpacing = 120;
+      ctx.fillStyle = colors.bolt;
+      for (let x = padding + 40; x <= w - padding - 40; x += boltSpacing) {
+        ctx.beginPath();
+        ctx.arc(x, beamY + beamH * 0.5, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    _renderFloorAndGoal(ctx, w) {
+      const { padding, floorY } = this.config.world;
+      const colors = this.config.colors;
+      const floorX = padding - 10;
+      const floorW = w - (padding - 10) * 2;
+      const floorH = 32;
+
+      // Floor slab
+      ctx.fillStyle = colors.floorFill;
+      ctx.strokeStyle = colors.floorTop;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(floorX, floorY, floorW, floorH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top highlight line
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(floorX + 6, floorY + 1);
+      ctx.lineTo(floorX + floorW - 6, floorY + 1);
+      ctx.stroke();
+
+      // Goal target pad centered on the floor
+      const padX = this.goal.x - this.goal.width * 0.5;
+      const padW = this.goal.width;
+      const pulse = 0.55 + Math.sin(this.timer * 2.4) * 0.2;
+
+      const glowGrad = ctx.createRadialGradient(
+        this.goal.x,
+        floorY,
+        12,
+        this.goal.x,
+        floorY,
+        padW * 0.65
+      );
+      glowGrad.addColorStop(0, `rgba(52, 211, 153, ${0.24 * pulse})`);
+      glowGrad.addColorStop(1, "rgba(52, 211, 153, 0)");
+      ctx.fillStyle = glowGrad;
+      ctx.fillRect(padX - 40, floorY - 70, padW + 80, 70);
+
+      // Pad strip
+      ctx.fillStyle = "rgba(16, 185, 129, 0.16)";
+      ctx.strokeStyle = colors.goalCore;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(padX, floorY - 10, padW, 10, [6, 6, 0, 0]);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle goal label
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = colors.goalCore;
+      ctx.font = '600 10px "JetBrains Mono", "Cascadia Code", Consolas, monospace';
+      ctx.fillText("TARGET ZONE", this.goal.x, floorY + floorH * 0.5 + 1);
+    }
+
+    _renderRopePreview(ctx) {
+      const { anchor, payload } = this;
+      const colors = this.config.colors;
+
+      ctx.save();
+      ctx.lineCap = "round";
+
+      // Soft drop shadow behind rope
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x + 2, anchor.y + 3);
+      ctx.lineTo(payload.x + 2, payload.y + 3);
+      ctx.stroke();
+
+      // Outer braided rope edge
+      ctx.strokeStyle = colors.ropeShadow;
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.moveTo(anchor.x, anchor.y);
-      ctx.lineTo(marker.x, marker.y);
-      ctx.strokeStyle = colors.lineGuide;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 6]);
+      ctx.lineTo(payload.x, payload.y);
+      ctx.stroke();
+
+      // Main rope core
+      ctx.strokeStyle = colors.ropeBase;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      ctx.lineTo(payload.x, payload.y);
+      ctx.stroke();
+
+      // Subtle twist highlight dashes
+      ctx.strokeStyle = colors.ropeHighlight;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 7]);
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      ctx.lineTo(payload.x, payload.y);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Anchor point
+      ctx.restore();
+    }
+
+    _renderAnchorMount(ctx) {
+      const { anchor } = this;
+      const { ceilingY } = this.config.world;
+      const colors = this.config.colors;
+
+      // Bracket plate attached to ceiling beam
+      ctx.fillStyle = "#263449";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(anchor.x, anchor.y, 18, 0, Math.PI * 2);
+      ctx.roundRect(anchor.x - 24, ceilingY - 6, 48, 22, [0, 0, 8, 8]);
+      ctx.fill();
+      ctx.stroke();
+
+      // Outer glow ring
+      ctx.beginPath();
+      ctx.arc(anchor.x, anchor.y, 17, 0, Math.PI * 2);
       ctx.fillStyle = colors.anchorRing;
       ctx.fill();
 
+      // Pivot ring
       ctx.beginPath();
-      ctx.arc(anchor.x, anchor.y, 7, 0, Math.PI * 2);
-      ctx.fillStyle = colors.anchor;
+      ctx.arc(anchor.x, anchor.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = "#0f1722";
       ctx.fill();
-
-      // Placeholder swinging node
-      ctx.beginPath();
-      ctx.arc(marker.x, marker.y, 14, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
-      ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.strokeStyle = colors.anchor;
       ctx.stroke();
 
+      // Center pin
       ctx.beginPath();
-      ctx.arc(marker.x, marker.y, 4, 0, Math.PI * 2);
+      ctx.arc(anchor.x, anchor.y, 3.2, 0, Math.PI * 2);
       ctx.fillStyle = colors.textPrimary;
       ctx.fill();
+    }
 
-      // Center title watermark
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
+    _renderPayload(ctx) {
+      const { payload, payloadRadius: r } = this;
+      const colors = this.config.colors;
+
+      ctx.save();
+      ctx.translate(payload.x, payload.y);
+
+      // Soft ambient glow
+      const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.1);
+      glow.addColorStop(0, colors.payloadGlow);
+      glow.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Payload body
+      const bodyGrad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 4, 0, 0, r);
+      bodyGrad.addColorStop(0, "#334866");
+      bodyGrad.addColorStop(1, colors.payloadFill);
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = colors.payloadStroke;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner metallic ring
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Center core dot
       ctx.fillStyle = colors.textPrimary;
-      ctx.font = '600 28px "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillText("G0404: Rope Physics", this.worldWidth * 0.5, 485);
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
 
-      ctx.fillStyle = colors.textSecondary;
-      ctx.font = '400 16px "Inter", "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(
-        "Phase 01 Ready — Single-Screen Canvas & Game Loop Active",
-        this.worldWidth * 0.5,
-        520
-      );
-
-      ctx.font = '400 13px "JetBrains Mono", "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = "rgba(139, 155, 176, 0.85)";
-      ctx.fillText(
-        `World Space: ${this.worldWidth} × ${this.worldHeight}  |  Fixed Step: 60 Hz`,
-        this.worldWidth * 0.5,
-        550
-      );
+      ctx.restore();
     }
 
     _renderPointerReticle(ctx, pointer) {
@@ -281,9 +508,9 @@
 
     _renderDebugOverlay(ctx) {
       const x = 56;
-      const y = 56;
+      const y = 100;
       const boxW = 248;
-      const boxH = 104;
+      const boxH = 122;
       const colors = this.config.colors;
 
       ctx.save();
@@ -299,13 +526,14 @@
       ctx.font = '600 11px "JetBrains Mono", "Cascadia Code", Consolas, monospace';
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      ctx.fillText("LOOP DIAGNOSTICS", x + 14, y + 12);
+      ctx.fillText("DEBUG DIAGNOSTICS", x + 14, y + 12);
 
       ctx.fillStyle = colors.textPrimary;
       ctx.font = '400 12px "JetBrains Mono", "Cascadia Code", Consolas, monospace';
       ctx.fillText(`FPS:     ${this.fps}`, x + 14, y + 34);
       ctx.fillText(`Ticks:   ${this.tickCount}`, x + 14, y + 52);
       ctx.fillText(`DPR:     ${this.dpr.toFixed(2)}x`, x + 14, y + 70);
+      ctx.fillText(`Angle:   ${((this.payload.angle * 180) / Math.PI).toFixed(1)}°`, x + 14, y + 88);
       ctx.restore();
     }
 
